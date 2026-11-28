@@ -18,6 +18,8 @@ mixin LiveTvActionsMixin<T extends StatefulWidget> on State<T> {
   /// Channel list used for lookups and passed into the playback navigator.
   List<LiveTvChannel> get liveTvChannels;
 
+  VoidCallback? get onLiveTvPlaybackClosed => null;
+
   LiveTvChannel? findChannelForProgram(LiveTvProgram program) {
     return liveTvChannels.where((channel) => liveTvProgramMatchesChannel(program, channel)).firstOrNull;
   }
@@ -31,7 +33,13 @@ mixin LiveTvActionsMixin<T extends StatefulWidget> on State<T> {
   /// negotiation under its loading spinner).
   Future<void> tuneChannel(LiveTvChannel channel) async {
     final multiServer = context.read<MultiServerProvider>();
-    await navigateToLiveTv(context, multiServer: multiServer, channel: channel, channels: liveTvChannels);
+    await navigateToLiveTv(
+      context,
+      multiServer: multiServer,
+      channel: channel,
+      channels: liveTvChannels,
+      onPlaybackClosed: onLiveTvPlaybackClosed,
+    );
   }
 
   /// Open the program-details bottom sheet. The poster is resolved from

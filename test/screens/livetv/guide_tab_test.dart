@@ -640,6 +640,36 @@ void main() {
     });
   });
 
+  testWidgets('returning from playback before the old resume threshold refreshes and aligns to live', (tester) async {
+    var now = DateTime(2026, 11, 24, 20, 27);
+    await withClock(Clock(() => now), () async {
+      final harness = _GuideHarness.oneServer();
+      addTearDown(harness.dispose);
+      await harness.pump(tester);
+      final requests = harness.serverA.schedule.requests;
+      expect(requests.single.from, DateTime(2026, 11, 24, 20).toUtc());
+      harness.serverA.schedule.completeSlots(0, 2);
+      await tester.pumpAndSettle();
+
+      final guide = tester.state<GuideTabState>(find.byType(GuideTab));
+      now = DateTime(2026, 11, 24, 20, 36);
+      guide.onLiveTvPlaybackClosed();
+      await tester.pump();
+      expect(requests, hasLength(2));
+      expect(requests.last.from, DateTime(2026, 11, 24, 20, 30).toUtc());
+      harness.serverA.schedule.completeSlots(1, 2);
+      await tester.pumpAndSettle();
+
+      final horizontal = tester
+          .stateList<ScrollableState>(find.byType(Scrollable))
+          .where((state) => axisDirectionToAxis(state.axisDirection) == Axis.horizontal);
+      expect(horizontal, isNotEmpty);
+      for (final scroll in horizontal) {
+        expect(scroll.position.pixels, closeTo(36, 1));
+      }
+    });
+  });
+
   test('half-hour rounding preserves the repeated local hour on fall-back', () {
     final first = DateTime.utc(2026, 11, 1, 6, 47, 9, 123, 456).toLocal();
     final second = first.add(const Duration(hours: 1));
@@ -734,10 +764,53 @@ void main() {
         expect(row.top, greaterThanOrEqualTo(viewport.top));
         expect(row.bottom, lessThanOrEqualTo(viewport.bottom));
       }
-      expect(find.descendant(of: channelScroll, matching: find.text('Channel 7')).hitTestable(), findsNothing);
       expect(find.byType(TvGuideProgramInfo), findsOneWidget);
     });
   }
+
+  testWidgets('short TV guide reserves room for title and description above grouped channels', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    final now = DateTime(2026, 11, 24, 20, 17);
+    await withClock(Clock.fixed(now), () async {
+      final channels = [
+        for (var i = 1; i <= 8; i++)
+          _guideChannel(serverId: i < 4 ? 'server-a' : 'server-b', stationId: 'ch-$i', callSign: 'Channel $i'),
+      ];
+      final harness = _GuideHarness.twoServersWithChannels(channels);
+      addTearDown(harness.dispose);
+      await harness.pump(tester, size: const Size(854, 480), favoriteChannels: [channels.first]);
+      final title = 'A long program title with enough words to wrap across two lines in the guide';
+      const summary = 'The contestants return for a new challenge.';
+      final epoch = now.millisecondsSinceEpoch ~/ 1000;
+      harness.serverA.schedule.requests.single.completer.complete([
+        LiveTvProgram(
+          title: title,
+          summary: summary,
+          premiere: true,
+          beginsAt: epoch - 600,
+          endsAt: epoch + 600,
+          channelIdentifier: 'ch-1',
+          serverId: 'server-a',
+        ),
+      ]);
+      await tester.pump();
+      harness.serverB!.schedule.completeEmpty(0);
+      await tester.pumpAndSettle();
+
+      final panel = find.byType(TvGuideProgramInfo);
+      final bounds = tester.getRect(panel);
+      expect(bounds.height, greaterThanOrEqualTo(144));
+      for (final content in [title, summary, t.liveTv.premiereBadge]) {
+        final text = find.descendant(of: panel, matching: find.text(content));
+        expect(text, findsOneWidget);
+        final rect = tester.getRect(text);
+        expect(rect.top, greaterThan(bounds.top));
+        expect(rect.bottom, lessThanOrEqualTo(bounds.bottom));
+      }
+      expect(find.text(t.liveTv.favorites).hitTestable(), findsWidgets);
+      expect(tester.takeException(), isNull);
+    });
+  });
 
   testWidgets('channel logos use the poster outline on hover and keep their original colors on focus', (tester) async {
     final harness = _GuideHarness.oneServer(

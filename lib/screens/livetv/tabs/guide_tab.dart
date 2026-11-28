@@ -178,11 +178,11 @@ class GuideTabState extends State<GuideTab>
   final _selectLongPressController = DpadSelectLongPressController();
   final _dayPickerKey = GlobalKey();
 
-  // Stale-window catch-up state (#1297). The grid window is only auto
-  // re-anchored when it was live-anchored and has drifted fully into the
-  // past — deliberately picked day/time windows are never yanked.
+  // Ordinary resume preserves deliberately selected future windows.
+  // Returning from live playback explicitly reopens the guide at live time.
   DateTime? _hiddenSince;
   bool _nowWasInWindow = true;
+  bool _pendingPlaybackReturn = false;
   Timer? _airingExpiryTimer;
 
   // Focus state
@@ -207,6 +207,18 @@ class GuideTabState extends State<GuideTab>
 
   @override
   List<LiveTvChannel> get liveTvChannels => widget.channels;
+
+  @override
+  VoidCallback get onLiveTvPlaybackClosed => _onPlaybackClosed;
+
+  void _onPlaybackClosed() {
+    if (!mounted) return;
+    _pendingPlaybackReturn = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && isRefreshSubtreeVisible && ModalRoute.isCurrentOf(context) != false) _catchUpIfStale();
+    });
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
 
   // Jump requested while programs were still loading (guide search from
   // another tab lands on a freshly built guide) — replayed by _loadPrograms.
@@ -554,6 +566,20 @@ class GuideTabState extends State<GuideTab>
     if (!isRefreshSubtreeVisible) return; // still hidden — keep _hiddenSince
     final hiddenSince = _hiddenSince;
     _hiddenSince = null; // evaluated while visible — consume it
+    if (_pendingPlaybackReturn) {
+      _pendingPlaybackReturn = false;
+      _setTimeRange(guideHalfHourStart(clock.now()));
+      _resetSelectLongPressState();
+      _hoveredAiring.value = null;
+      setState(() {
+        _gridColumn = 0;
+        _focusedProgram = null;
+      });
+      _publishFocusSnapshot();
+      _scrollToNow(alignLiveEdge: true);
+      unawaited(_loadPrograms(alignLiveEdge: true));
+      return;
+    }
     if (_isLoading) return; // in-flight load already ends in _scrollToNow()
     final now = clock.now();
     if (_nowWasInWindow && !_nowInWindow(now)) {
@@ -565,7 +591,7 @@ class GuideTabState extends State<GuideTab>
 
   bool _isCurrentProgramLoad(int generation) => mounted && generation == _programLoadGeneration;
 
-  Future<void> _loadPrograms() async {
+  Future<void> _loadPrograms({bool alignLiveEdge = false}) async {
     if (!mounted) return;
     final loadGeneration = ++_programLoadGeneration;
     final requestGridStart = _gridStart;
@@ -634,7 +660,7 @@ class GuideTabState extends State<GuideTab>
         return;
       }
 
-      _scrollToNow(loadGeneration: loadGeneration);
+      _scrollToNow(loadGeneration: loadGeneration, alignLiveEdge: alignLiveEdge);
 
       if (shouldFocus) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -815,14 +841,16 @@ class GuideTabState extends State<GuideTab>
     return channelIndex * _rowHeight;
   }
 
-  void _scrollToNow({int? loadGeneration}) {
+  void _scrollToNow({int? loadGeneration, bool alignLiveEdge = false}) {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || (loadGeneration != null && !_isCurrentProgramLoad(loadGeneration))) return;
       final now = clock.now();
       final minutesSinceStart = now.difference(_gridStart).inMinutes;
       final offset = (minutesSinceStart / _minutesPerSlot) * _slotWidth;
       if (_gridHorizontalController.hasClients) {
-        final target = _gridStart.isAtSameMomentAs(guideHalfHourStart(now))
+        final target = alignLiveEdge
+            ? offset
+            : _gridStart.isAtSameMomentAs(guideHalfHourStart(now))
             ? 0.0
             : offset - MediaQuery.sizeOf(context).width / 3;
         _gridHorizontalController.jumpTo(target.clamp(0, _gridHorizontalController.position.maxScrollExtent));
@@ -1402,14 +1430,13 @@ class GuideTabState extends State<GuideTab>
           if (row is _GuideChannelRow && ++channels == _tvVisibleChannelRows) break;
         }
         final fixedHeight = _timeNavigationHeight + _timeHeaderHeight + headers * _sourceHeaderRowHeight;
-        const preferredInfoHeight = 240.0;
-        _rowHeight = ((constraints.maxHeight - fixedHeight - preferredInfoHeight) / _tvVisibleChannelRows).clamp(
-          48.0,
+        const minRowHeight = 48.0;
+        final availableInfoHeight = (constraints.maxHeight - _timeNavigationHeight - _timeHeaderHeight - minRowHeight)
+            .clamp(0.0, double.infinity);
+        final infoHeight = (constraints.maxHeight * 0.28).clamp(144.0, 240.0).clamp(0.0, availableInfoHeight);
+        _rowHeight = ((constraints.maxHeight - fixedHeight - infoHeight) / _tvVisibleChannelRows).clamp(
+          minRowHeight,
           72.0,
-        );
-        final infoHeight = (constraints.maxHeight - fixedHeight - _rowHeight * _tvVisibleChannelRows).clamp(
-          0.0,
-          double.infinity,
         );
         return _buildGuideGrid(theme, rows, infoHeight: infoHeight);
       },

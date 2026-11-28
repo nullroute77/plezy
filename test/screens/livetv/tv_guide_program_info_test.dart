@@ -60,25 +60,31 @@ void main() {
       final metadata = find.textContaining('Food Network');
       expect(tester.widget<Text>(find.text(description)).maxLines, 3);
       expect(tester.getTopLeft(titleFinder).dx, 16);
-      expect(tester.getTopRight(titleFinder).dx, closeTo(726, 1));
+      final badge = find.text(t.liveTv.premiereBadge);
+      expect(tester.widget<Text>(titleFinder).maxLines, 2);
+      expect(tester.getTopRight(titleFinder).dx, lessThan(tester.getTopLeft(badge).dx));
       expect(find.byType(OptimizedMediaImage), findsNothing);
       expect(find.byType(Image), findsNothing);
       expect(find.text(t.liveTv.live), findsNothing);
-      expect(find.text(t.liveTv.premiereBadge), findsNothing);
+      expect(badge, findsOneWidget);
       expect(tester.takeException(), isNull);
 
-      await pump(220);
       final time = is24Hour ? RegExp(r'23:00 – 00:00') : RegExp(r'11:00\sPM – 12:00\sAM');
       expect(find.textContaining(time), findsOneWidget);
       expect(find.textContaining('TV-PG · 39 min left'), findsOneWidget);
-      final shortened = find.text(description);
-      if (shortened.evaluate().isNotEmpty) expect(tester.widget<Text>(shortened).maxLines, lessThan(3));
       for (final line in [titleFinder, subtitle, metadata]) {
         final paragraph = tester.renderObject<RenderParagraph>(
           find.descendant(of: line, matching: find.byType(RichText)),
         );
         expect(paragraph.getTransformTo(null).getMaxScaleOnAxis(), closeTo(1, 0.001));
       }
+      await pump(220);
+      final shortened = find.text(description);
+      expect(badge, findsOneWidget);
+      expect(tester.widget<Text>(shortened).maxLines, inInclusiveRange(1, 2));
+      final panel = tester.getRect(find.byType(TvGuideProgramInfo));
+      expect(tester.getRect(titleFinder).height, greaterThan(60));
+      expect(tester.getRect(shortened).bottom, lessThanOrEqualTo(panel.bottom));
       expect(tester.takeException(), isNull);
     });
   }

@@ -30,6 +30,7 @@ Future<void> navigateToLiveTv(
   required MultiServerProvider multiServer,
   required LiveTvChannel channel,
   required List<LiveTvChannel> channels,
+  VoidCallback? onPlaybackClosed,
   PlaybackLaunchObserver? launchObserver,
   bool Function()? isLaunchCurrent,
   LiveTvStartPosition startPosition = LiveTvStartPosition.ask,
@@ -81,7 +82,8 @@ Future<void> navigateToLiveTv(
     ),
   );
 
-  unawaited(route.push(navigator));
+  final playback = route.push(navigator);
+  unawaited(onPlaybackClosed == null ? playback : playback.then((_) => onPlaybackClosed()));
   launchObserver?.mark('opening');
 }
 

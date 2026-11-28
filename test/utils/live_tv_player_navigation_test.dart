@@ -29,15 +29,20 @@ void main() {
     LocaleSettings.setLocaleSync(AppLocale.en);
   });
 
-  Future<void> pumpLauncher(WidgetTester tester, LiveTvChannel channel) async {
+  Future<void> pumpLauncher(WidgetTester tester, LiveTvChannel channel, {VoidCallback? onPlaybackClosed}) async {
     await tester.pumpWidget(
       TranslationProvider(
         child: MaterialApp(
           home: Scaffold(
             body: Builder(
               builder: (context) => TextButton(
-                onPressed: () =>
-                    navigateToLiveTv(context, multiServer: multiServer, channel: channel, channels: [channel]),
+                onPressed: () => navigateToLiveTv(
+                  context,
+                  multiServer: multiServer,
+                  channel: channel,
+                  channels: [channel],
+                  onPlaybackClosed: onPlaybackClosed,
+                ),
                 child: const Text('Open'),
               ),
             ),
@@ -87,6 +92,23 @@ void main() {
 
     multiServer.debugSetLiveTvServersForTesting(const []);
     expect(liveTvServerInfoForChannel(multiServer, LiveTvChannel(key: 'legacy-channel')), isNull);
+  });
+
+  testWidgets('playback close callback runs when the player route is popped', (tester) async {
+    const serverId = 'server-a';
+    manager.debugRegisterClientForTesting(_TestClient(ServerId(serverId)));
+    multiServer.debugSetLiveTvServersForTesting([LiveTvServerInfo(serverId: serverId, dvrKey: 'dvr-a')]);
+    final channel = LiveTvChannel(key: 'channel-a', serverId: serverId, liveDvrKey: 'dvr-a');
+    var closed = 0;
+    await pumpLauncher(tester, channel, onPlaybackClosed: () => closed++);
+    await tester.tap(find.text('Open'));
+
+    final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+    expect(navigator.canPop(), isTrue);
+    expect(closed, 0);
+    navigator.pop();
+    await tester.pumpAndSettle();
+    expect(closed, 1);
   });
 
   testWidgets('missing scoped server is not replaced by an online server', (tester) async {
