@@ -218,7 +218,7 @@ void main() {
     final write = Completer<void>();
     harness.liveTv.pendingWrite = write.future;
     guide.onToggleFavorite!(channel);
-    await tester.pump();
+    await tester.pumpAndSettle();
     guide = tester.widget<GuideTab>(find.byType(GuideTab));
     expect(guide.isFavoriteChannel!(channel), isTrue);
     expect(guide.favoriteChannels, [channel]);

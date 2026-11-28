@@ -501,7 +501,7 @@ void main() {
       await tester.pumpAndSettle();
       _expectFocusedChannel(tester, 'Channel ${scenario.expected}');
       for (var i = 0; i < 4; i++) {
-        expect(find.text('Channel $i'), findsOneWidget);
+        expect(find.descendant(of: find.byType(CardFocusScope), matching: find.text('Channel $i')), findsOneWidget);
       }
       expect(harness.serverA.schedule.requests, hasLength(1));
       expect(tester.takeException(), isNull);
@@ -983,8 +983,11 @@ final class _GuideHarness {
       serverB.schedule.complete(0, 'Initial B');
     }
     await tester.pumpAndSettle();
-    expect(find.text('Initial A'), findsOneWidget);
-    if (serverB != null) expect(find.text('Initial B'), findsOneWidget);
+    final grids = find.byType(CustomScrollView);
+    expect(find.descendant(of: grids, matching: find.text('Initial A')), findsOneWidget);
+    if (serverB != null) {
+      expect(find.descendant(of: grids, matching: find.text('Initial B')), findsOneWidget);
+    }
   }
 
   Future<void> completeInitialEmpty(WidgetTester tester) async {
