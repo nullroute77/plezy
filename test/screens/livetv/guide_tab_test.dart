@@ -508,7 +508,8 @@ void main() {
     });
   }
 
-  testWidgets('favorite header reorder is reachable from the first channel by remote and pointer', (tester) async {
+  testWidgets('TV Favorites heading reorder is reachable from the first channel by remote and pointer', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
     final channels = [
       _guideChannel(serverId: 'server-a', stationId: 'station-a', callSign: 'A'),
       _guideChannel(serverId: 'server-a', stationId: 'station-b', callSign: 'B'),
@@ -516,7 +517,12 @@ void main() {
     final harness = _GuideHarness._create(includeServerB: false, channels: channels);
     addTearDown(harness.dispose);
     var reorders = 0;
-    await harness.pump(tester, favoriteChannels: channels.reversed.toList(), onReorderFavorites: () => reorders++);
+    await harness.pump(
+      tester,
+      size: const Size(854, 480),
+      favoriteChannels: channels.reversed.toList(),
+      onReorderFavorites: () => reorders++,
+    );
     await harness.completeInitial(tester);
     await _focusGrid(tester);
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
@@ -529,7 +535,7 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.select);
     expect(reorders, 2);
     await tester.pumpAndSettle();
-    await tester.tap(find.text(t.liveTv.reorderFavorites));
+    await tester.tap(find.byTooltip(t.liveTv.reorderFavorites));
     expect(reorders, 3);
     expect(tester.takeException(), isNull);
   });
@@ -745,14 +751,15 @@ void main() {
   }
 
   for (final (size, scale, count) in [
-    (const Size(854, 480), 1.0, 4),
+    (const Size(854, 430), 1.0, 5),
+    (const Size(854, 480), 1.0, 5),
     (const Size(960, 540), 1.0, 5),
     (const Size(1280, 640), 1.0, 5),
     (const Size(1920, 1000), 1.0, 5),
-    (const Size(1280, 640), 1.5, 4),
+    (const Size(1280, 640), 1.5, 5),
   ]) {
     testWidgets(
-      'TV guide fits $count complete channel rows across Favorites and source headers ($size, text scale $scale)',
+      'TV guide fits $count equal-height channel rows across Favorites and source groups ($size, text scale $scale)',
       (tester) async {
         TvDetectionService.debugSetAppleTVOverride(true);
         final channels = [
@@ -805,6 +812,7 @@ void main() {
 
       await _focusGrid(tester);
       _expectFocusedChannel(tester, 'Channel 1');
+      expect(find.text(t.liveTv.favorites), findsOneWidget);
       _expectVisibleTvRows(tester, first: 1, count: 5, total: channels.length);
 
       Future<void> move(LogicalKeyboardKey key) async {
@@ -816,6 +824,7 @@ void main() {
         await move(LogicalKeyboardKey.arrowDown);
       }
       _expectFocusedChannel(tester, 'Channel 4');
+      expect(find.text('server-a'), findsOneWidget);
       _expectVisibleTvRows(tester, first: 2, count: 5, total: channels.length);
 
       await move(LogicalKeyboardKey.arrowRight);
@@ -825,6 +834,7 @@ void main() {
       );
       final selectedAiring = find.descendant(of: programGrid, matching: find.text('Airing on Channel 5'));
       expect(find.ancestor(of: selectedAiring, matching: _focusedCellFinder(tester)), findsOneWidget);
+      expect(find.text('server-b'), findsOneWidget);
       _expectVisibleTvRows(tester, first: 3, count: 5, total: channels.length);
 
       for (var i = 0; i < 4; i++) {
@@ -851,10 +861,12 @@ void main() {
       await harness.pump(tester, size: const Size(854, 480), favoriteChannels: [channels.first]);
       final title = 'A long program title with enough words to wrap across two lines in the guide';
       const summary = 'The contestants return for a new challenge.';
+      const episode = 'The final round';
       final epoch = now.millisecondsSinceEpoch ~/ 1000;
       harness.serverA.schedule.requests.single.completer.complete([
         LiveTvProgram(
           title: title,
+          episodeTitle: episode,
           summary: summary,
           premiere: true,
           beginsAt: epoch - 600,
@@ -877,7 +889,14 @@ void main() {
         expect(rect.top, greaterThan(bounds.top));
         expect(rect.bottom, lessThanOrEqualTo(bounds.bottom));
       }
-      expect(find.text(t.liveTv.favorites).hitTestable(), findsWidgets);
+      final programGrid = find.byWidgetPredicate(
+        (widget) => widget is CustomScrollView && widget.physics is! NeverScrollableScrollPhysics,
+      );
+      final episodeInGrid = find.descendant(of: programGrid, matching: find.text(episode));
+      final gridBounds = tester.getRect(programGrid);
+      expect(episodeInGrid, findsOneWidget);
+      expect(tester.getRect(episodeInGrid).bottom, lessThan(gridBounds.top + gridBounds.height / 5));
+      expect(find.text(t.liveTv.favorites).hitTestable(), findsOneWidget);
       expect(tester.takeException(), isNull);
     });
   });
@@ -1017,6 +1036,7 @@ void _expectVisibleTvRows(WidgetTester tester, {required int first, required int
   );
   final viewport = tester.getRect(channelScroll);
   final visible = <int>[];
+  double? rowHeight;
   for (var i = 1; i <= total; i++) {
     final row = find.ancestor(
       of: find.descendant(of: channelScroll, matching: find.text('Channel $i')),
@@ -1025,6 +1045,8 @@ void _expectVisibleTvRows(WidgetTester tester, {required int first, required int
     if (row.evaluate().isEmpty) continue;
     final rect = tester.getRect(row);
     if (!viewport.overlaps(rect)) continue;
+    rowHeight ??= rect.height;
+    expect(rect.height, closeTo(rowHeight, 0.01), reason: 'Channel $i has the same height as every other row');
     expect(rect.top, greaterThanOrEqualTo(viewport.top - 0.01), reason: 'Channel $i starts in the viewport');
     expect(rect.bottom, lessThanOrEqualTo(viewport.bottom + 0.01), reason: 'Channel $i ends in the viewport');
     visible.add(i);

@@ -125,9 +125,7 @@ final class _GuideSourceHeaderRow extends _GuideRow {
 final class _GuideChannelRow extends _GuideRow {
   final LiveTvChannel channel;
   final int channelIndex;
-  final bool hasHeader;
-
-  const _GuideChannelRow({required this.channel, required this.channelIndex, required this.hasHeader});
+  const _GuideChannelRow({required this.channel, required this.channelIndex});
 }
 
 class GuideTabState extends State<GuideTab>
@@ -141,7 +139,6 @@ class GuideTabState extends State<GuideTab>
   static const _tvVisibleChannelRows = 5;
   static const _minutesPerSlot = 30;
   double _channelSlotHeight = _defaultRowHeight;
-  double _headerHeight = _sourceHeaderRowHeight;
   int? _tvRowsInViewport;
 
   /// Minimum time away (backgrounded or on another section) before the
@@ -800,24 +797,15 @@ class GuideTabState extends State<GuideTab>
     return firstGroup?.key == liveTvFavoritesGroupKey && firstGroup!.channels.length > 1;
   }
 
-  List<_GuideRow> get _guideRows {
-    final groups = _channelGroups;
+  List<_GuideRow> _rowsForGroups(List<LiveTvChannelGroup> groups, {required bool includeHeaders}) {
     final indexes = {for (var i = 0; i < widget.channels.length; i++) liveTvChannelScopeKey(widget.channels[i]): i};
     final rows = <_GuideRow>[];
     for (final group in groups) {
-      final showHeader = groups.length > 1 || group.key == liveTvFavoritesGroupKey;
-      if (showHeader) {
+      if (includeHeaders && (groups.length > 1 || group.key == liveTvFavoritesGroupKey)) {
         rows.add(_GuideSourceHeaderRow(label: group.label, favorites: group.key == liveTvFavoritesGroupKey));
       }
-      for (var i = 0; i < group.channels.length; i++) {
-        final channel = group.channels[i];
-        rows.add(
-          _GuideChannelRow(
-            channel: channel,
-            channelIndex: indexes[liveTvChannelScopeKey(channel)]!,
-            hasHeader: showHeader && i == 0,
-          ),
-        );
+      for (final channel in group.channels) {
+        rows.add(_GuideChannelRow(channel: channel, channelIndex: indexes[liveTvChannelScopeKey(channel)]!));
       }
     }
     return rows;
@@ -827,15 +815,14 @@ class GuideTabState extends State<GuideTab>
   /// ascending index order when multiple source groups exist: the flat list is
   /// number-sorted across sources, while rows are grouped by source.
   List<int> get _displayOrderChannelIndexes => [
-    for (final row in _guideRows)
+    for (final row in _rowsForGroups(_channelGroups, includeHeaders: false))
       if (row is _GuideChannelRow) row.channelIndex,
   ];
 
   double _guideRowHeight(_GuideRow row) {
     return switch (row) {
-      _GuideSourceHeaderRow() => _headerHeight,
-      _GuideChannelRow(:final hasHeader) =>
-        _tvRowsInViewport != null && hasHeader ? _channelSlotHeight - _headerHeight : _channelSlotHeight,
+      _GuideSourceHeaderRow() => _sourceHeaderRowHeight,
+      _GuideChannelRow() => _channelSlotHeight,
     };
   }
 
@@ -849,7 +836,7 @@ class GuideTabState extends State<GuideTab>
 
   double _rowTopForChannelIndex(int channelIndex) {
     var top = 0.0;
-    for (final row in _guideRows) {
+    for (final row in _rowsForGroups(_channelGroups, includeHeaders: true)) {
       if (row is _GuideChannelRow && row.channelIndex == channelIndex) return top;
       top += _guideRowHeight(row);
     }
@@ -1432,42 +1419,38 @@ class GuideTabState extends State<GuideTab>
   }
 
   Widget _buildGuideLayout(ThemeData theme) {
-    final rows = _guideRows;
-    if (!PlatformDetector.isTV()) {
+    final groups = _channelGroups;
+    final isTv = PlatformDetector.isTV();
+    final rows = _rowsForGroups(groups, includeHeaders: !isTv);
+    if (!isTv) {
       _tvRowsInViewport = null;
       _channelSlotHeight = _defaultRowHeight;
-      _headerHeight = _sourceHeaderRowHeight;
       return _buildGuideGrid(theme, rows);
     }
 
+    final hasGroups = groups.length > 1 || groups.firstOrNull?.key == liveTvFavoritesGroupKey;
     return LayoutBuilder(
       builder: (context, constraints) {
         const timeControlsHeight = _timeNavigationHeight + _timeHeaderHeight;
         const minChannelHeight = 48.0;
         final labelSize = theme.textTheme.bodySmall?.fontSize ?? 12.0;
         final textScale = (MediaQuery.textScalerOf(context).scale(labelSize) / labelSize).clamp(1.0, double.infinity);
-        final minGroupedChannelHeight = 36.0 * textScale;
-        final minHeaderHeight = 24.0 * textScale;
         final availableInfoHeight = (constraints.maxHeight - timeControlsHeight - minChannelHeight).clamp(
           0.0,
           double.infinity,
         );
         final infoHeight = (constraints.maxHeight * 0.28).clamp(144.0, 240.0).clamp(0.0, availableInfoHeight);
         final viewportHeight = (constraints.maxHeight - timeControlsHeight - infoHeight).clamp(0.0, double.infinity);
-        final grouped = rows.any((row) => row is _GuideSourceHeaderRow);
-        final minSlotHeight = grouped ? minGroupedChannelHeight + minHeaderHeight : minChannelHeight * textScale;
-        final visibleRows = (viewportHeight / minSlotHeight).floor().clamp(1, _tvVisibleChannelRows);
+        final readableRowHeight = 36.0 * textScale;
+        final visibleRows = (viewportHeight / readableRowHeight).floor().clamp(1, _tvVisibleChannelRows);
         _tvRowsInViewport = visibleRows;
-        // Headers share the following channel's slot so the window still ends
-        // on a complete row as D-pad focus moves through the groups.
-        _channelSlotHeight = (viewportHeight / visibleRows).clamp(minSlotHeight, double.infinity);
-        _headerHeight = grouped
-            ? (_channelSlotHeight - minGroupedChannelHeight).clamp(
-                minHeaderHeight,
-                _sourceHeaderRowHeight.clamp(minHeaderHeight, double.infinity),
-              )
-            : _sourceHeaderRowHeight;
-        return _buildGuideGrid(theme, rows, infoHeight: infoHeight);
+        _channelSlotHeight = (viewportHeight / visibleRows).clamp(readableRowHeight, double.infinity);
+        return _buildGuideGrid(
+          theme,
+          rows,
+          infoHeight: infoHeight,
+          channelHeading: hasGroups ? _buildTvGroupHeading(theme, groups) : null,
+        );
       },
     );
   }
@@ -1492,7 +1475,28 @@ class GuideTabState extends State<GuideTab>
     );
   }
 
-  Widget _buildGuideGrid(ThemeData theme, List<_GuideRow> rows, {double? infoHeight}) {
+  Widget _buildTvGroupHeading(ThemeData theme, List<LiveTvChannelGroup> groups) {
+    final groupByChannel = {
+      for (final group in groups)
+        for (final channel in group.channels) channel: group,
+    };
+    return ListenableBuilder(
+      listenable: _focusSnapshot,
+      builder: (context, _) {
+        final focus = _focusSnapshot.value;
+        final group = focus.zone == _GuideZone.favorites
+            ? groups.firstOrNull
+            : groupByChannel[widget.channels.elementAtOrNull(focus.channelIndex)] ?? groups.firstOrNull;
+        if (group == null) return const SizedBox.shrink();
+        if (group.key == liveTvFavoritesGroupKey && _canReorderFavorites) {
+          return _buildFavoritesHeaderButton(theme, label: group.label, tooltip: t.liveTv.reorderFavorites);
+        }
+        return _buildSourceHeaderCell(group.label, theme);
+      },
+    );
+  }
+
+  Widget _buildGuideGrid(ThemeData theme, List<_GuideRow> rows, {double? infoHeight, Widget? channelHeading}) {
     return Column(
       children: [
         if (infoHeight != null && infoHeight > 0) SizedBox(height: infoHeight, child: _buildProgramInfo()),
@@ -1504,13 +1508,13 @@ class GuideTabState extends State<GuideTab>
           child: ListenableBuilder(
             listenable: _gridHorizontalController,
             builder: (context, child) {
-              return Stack(children: [child!, _buildNowIndicatorOverlay(theme)]);
+              return Stack(children: [child!, _buildNowIndicatorOverlay(rows)]);
             },
             child: Column(
               children: [
                 Row(
                   children: [
-                    const SizedBox(width: _channelColumnWidth, height: _timeHeaderHeight),
+                    SizedBox(width: _channelColumnWidth, height: _timeHeaderHeight, child: channelHeading),
                     Expanded(
                       child: SingleChildScrollView(
                         controller: _headerHorizontalController,
@@ -1608,7 +1612,7 @@ class GuideTabState extends State<GuideTab>
     );
   }
 
-  Widget _buildNowIndicatorOverlay(ThemeData _) {
+  Widget _buildNowIndicatorOverlay(List<_GuideRow> rows) {
     final now = clock.now();
     if (now.isBefore(_gridStart) || now.isAfter(_gridEnd)) {
       return const SizedBox.shrink();
@@ -1621,7 +1625,7 @@ class GuideTabState extends State<GuideTab>
     // Hide when scrolled behind the channel column
     if (left < _channelColumnWidth) return const SizedBox.shrink();
 
-    final gridHeight = _timeHeaderHeight + _guideContentHeight(_guideRows);
+    final gridHeight = _timeHeaderHeight + _guideContentHeight(rows);
 
     return Positioned(
       left: left,
@@ -1855,13 +1859,13 @@ class GuideTabState extends State<GuideTab>
 
   Widget _buildSourceHeaderCell(String label, ThemeData theme) {
     return Container(
-      height: _headerHeight,
+      height: _sourceHeaderRowHeight,
       padding: const EdgeInsets.symmetric(horizontal: 8),
       alignment: .centerLeft,
       child: Text(
         label,
         style: theme.textTheme.labelSmall?.copyWith(color: tokens(context).textMuted, fontWeight: .w700),
-        maxLines: _headerHeight < _sourceHeaderRowHeight ? 1 : 2,
+        maxLines: 2,
         overflow: .ellipsis,
       ),
     );
@@ -1869,7 +1873,7 @@ class GuideTabState extends State<GuideTab>
 
   Widget _buildSourceHeaderGridRow(String label, ThemeData theme, {bool favorites = false}) {
     return SizedBox(
-      height: _headerHeight,
+      height: _sourceHeaderRowHeight,
       child: ClipRect(
         child: ListenableBuilder(
           listenable: _gridHorizontalController,
@@ -1882,29 +1886,7 @@ class GuideTabState extends State<GuideTab>
             child: Padding(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               child: favorites && _canReorderFavorites
-                  ? _GuideFocusSelector(
-                      valueListenable: _focusSnapshot,
-                      isSelected: (focus) => focus.hasFocus && focus.zone == _GuideZone.favorites,
-                      builder: (context, focused) => Container(
-                        decoration: FocusTheme.textFillFocusDecoration(
-                          context,
-                          isFocused: focused,
-                          borderRadius: MonoTokens.radiusFull,
-                        ),
-                        child: TextButton.icon(
-                          onPressed: widget.onReorderFavorites,
-                          style: TextButton.styleFrom(
-                            foregroundColor: focused ? theme.colorScheme.onPrimary : null,
-                            tapTargetSize: _headerHeight < _sourceHeaderRowHeight
-                                ? MaterialTapTargetSize.shrinkWrap
-                                : null,
-                            visualDensity: _headerHeight < _sourceHeaderRowHeight ? VisualDensity.compact : null,
-                          ),
-                          icon: const AppIcon(Symbols.swap_vert_rounded, size: 18),
-                          label: Text(t.liveTv.reorderFavorites),
-                        ),
-                      ),
-                    )
+                  ? _buildFavoritesHeaderButton(theme, label: t.liveTv.reorderFavorites)
                   : Text(
                       label,
                       style: theme.textTheme.labelSmall?.copyWith(
@@ -1919,6 +1901,35 @@ class GuideTabState extends State<GuideTab>
           ),
         ),
       ),
+    );
+  }
+
+  Widget _buildFavoritesHeaderButton(ThemeData theme, {required String label, String? tooltip}) {
+    return _GuideFocusSelector(
+      valueListenable: _focusSnapshot,
+      isSelected: (focus) => focus.hasFocus && focus.zone == _GuideZone.favorites,
+      builder: (context, focused) {
+        final action = TextButton.icon(
+          onPressed: widget.onReorderFavorites,
+          style: TextButton.styleFrom(
+            foregroundColor: focused ? theme.colorScheme.onPrimary : null,
+            padding: tooltip == null ? null : const EdgeInsets.symmetric(horizontal: 8),
+          ),
+          icon: const AppIcon(Symbols.swap_vert_rounded, size: 18),
+          label: Text(label, maxLines: 1, overflow: TextOverflow.ellipsis),
+        );
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: Container(
+            decoration: FocusTheme.textFillFocusDecoration(
+              context,
+              isFocused: focused,
+              borderRadius: MonoTokens.radiusFull,
+            ),
+            child: tooltip == null ? action : Tooltip(message: tooltip, child: action),
+          ),
+        );
+      },
     );
   }
 
@@ -2066,7 +2077,10 @@ class GuideTabState extends State<GuideTab>
         final tk = tokens(context);
         final isCurrentlyAiring = _isCurrentlyAiring(program, clock.now());
         final isRecordingScheduled = _isRecordingScheduled(program);
+        final isTv = PlatformDetector.isTV();
         final subtitle = program.guideSubtitle;
+        final showSubtitle =
+            subtitle != null && (!isTv || _channelSlotHeight >= MediaQuery.textScalerOf(context).scale(42));
 
         final Color fillColor;
         final Color titleColor;
@@ -2132,7 +2146,7 @@ class GuideTabState extends State<GuideTab>
                         ),
                       ],
                     ),
-                    if (subtitle != null)
+                    if (showSubtitle)
                       Text(
                         subtitle,
                         style: theme.textTheme.labelSmall?.copyWith(color: subtitleColor),

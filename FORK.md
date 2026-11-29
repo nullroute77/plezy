@@ -10,7 +10,7 @@
 | Guide program information | Adds a dedicated TV panel with the focused program's title, description, and a NEW badge for provider-confirmed premieres. The panel receives space before the guide rows are sized. | [Program info](https://github.com/nullroute77/plezy/commit/6b645ae7c4d29ed57b75bfe4b800df7868a83526) and the subsequent TV layout fix |
 | Plex Home favorites | Reads and writes favorites using the active Plex Home account and drops queued writes if the account changes. | [Plex Home favorites](https://github.com/nullroute77/plezy/commit/4ca0451c423c573664ad2d9617395b62212df0d1) |
 | Favorites at the top of the guide | Groups favorites in saved order above the other channels, excludes duplicate rows, and provides a D-pad-accessible reorder control. | [Guide Favorites group](https://github.com/nullroute77/plezy/commit/2c026d9b4b25aaecae2759136a47b72f986c7c32) |
-| TV guide navigation | Fits five complete channel rows when the viewport permits. Up and Down keep two channels above and two below the selection where possible. | Personal guide refinements |
+| TV guide navigation | Fits five equal-height channel rows when the viewport permits. The heading beside the timeline shows the selected group. Up and Down keep two channels above and two below the selection where possible. | Personal guide refinements |
 | Return to live after playback | Reloads the current guide window when playback closes, scrolls to the live line, and keeps the selected channel. | The subsequent TV guide playback fix |
 
 ## Bringing in upstream changes
