@@ -744,29 +744,99 @@ void main() {
     });
   }
 
-  for (final size in [const Size(1280, 640), const Size(1920, 1000)]) {
-    testWidgets('TV guide fits six full channel rows across source headers ($size)', (tester) async {
-      TvDetectionService.debugSetAppleTVOverride(true);
-      final harness = _GuideHarness.twoServersWithChannels([
-        for (var i = 1; i <= 8; i++)
-          _guideChannel(serverId: i < 4 ? 'server-a' : 'server-b', stationId: 'ch-$i', callSign: 'Channel $i'),
-      ]);
-      addTearDown(harness.dispose);
-      await harness.pump(tester, size: size);
-      await harness.completeInitialEmpty(tester);
-      final channelScroll = find.byWidgetPredicate(
-        (widget) => widget is CustomScrollView && widget.physics is NeverScrollableScrollPhysics,
-      );
-      final viewport = tester.getRect(channelScroll);
-      expect(viewport.width, 132);
-      for (var i = 1; i <= 6; i++) {
-        final row = tester.getRect(find.descendant(of: channelScroll, matching: find.text('Channel $i')));
-        expect(row.top, greaterThanOrEqualTo(viewport.top));
-        expect(row.bottom, lessThanOrEqualTo(viewport.bottom));
-      }
-      expect(find.byType(TvGuideProgramInfo), findsOneWidget);
-    });
+  for (final (size, scale, count) in [
+    (const Size(854, 480), 1.0, 4),
+    (const Size(960, 540), 1.0, 5),
+    (const Size(1280, 640), 1.0, 5),
+    (const Size(1920, 1000), 1.0, 5),
+    (const Size(1280, 640), 1.5, 4),
+  ]) {
+    testWidgets(
+      'TV guide fits $count complete channel rows across Favorites and source headers ($size, text scale $scale)',
+      (tester) async {
+        TvDetectionService.debugSetAppleTVOverride(true);
+        final channels = [
+          for (var i = 1; i <= 8; i++)
+            _guideChannel(
+              serverId: i < 4 ? 'server-a' : 'server-b',
+              stationId: 'ch-$i',
+              callSign: 'Channel $i',
+              number: '$i',
+            ),
+        ];
+        final harness = _GuideHarness.twoServersWithChannels(channels);
+        addTearDown(harness.dispose);
+        await harness.pump(tester, size: size, textScale: scale, favoriteChannels: [channels.first]);
+        await harness.completeInitialEmpty(tester);
+        _expectVisibleTvRows(tester, first: 1, count: count, total: channels.length);
+        expect(find.byType(TvGuideProgramInfo), findsOneWidget);
+      },
+    );
   }
+
+  testWidgets('TV vertical navigation keeps two rows on each side of the focused channel or program', (tester) async {
+    TvDetectionService.debugSetAppleTVOverride(true);
+    final now = DateTime(2026, 11, 24, 20, 17);
+    await withClock(Clock.fixed(now), () async {
+      final channels = [
+        for (var i = 1; i <= 9; i++)
+          _guideChannel(serverId: i < 5 ? 'server-a' : 'server-b', stationId: 'ch-$i', callSign: 'Channel $i'),
+      ];
+      final harness = _GuideHarness.twoServersWithChannels(channels);
+      addTearDown(harness.dispose);
+      await harness.pump(tester, size: const Size(1280, 640), favoriteChannels: [channels.first]);
+      final start = now.subtract(const Duration(minutes: 20)).millisecondsSinceEpoch ~/ 1000;
+      final end = now.add(const Duration(minutes: 20)).millisecondsSinceEpoch ~/ 1000;
+
+      List<LiveTvProgram> programsFor(String serverId) => [
+        for (final channel in channels.where((channel) => channel.serverId == serverId))
+          LiveTvProgram(
+            title: 'Airing on ${channel.displayName}',
+            beginsAt: start,
+            endsAt: end,
+            channelIdentifier: channel.identifier,
+            serverId: serverId,
+          ),
+      ];
+      harness.serverA.schedule.requests.single.completer.complete(programsFor('server-a'));
+      await tester.pump();
+      harness.serverB!.schedule.requests.single.completer.complete(programsFor('server-b'));
+      await tester.pumpAndSettle();
+
+      await _focusGrid(tester);
+      _expectFocusedChannel(tester, 'Channel 1');
+      _expectVisibleTvRows(tester, first: 1, count: 5, total: channels.length);
+
+      Future<void> move(LogicalKeyboardKey key) async {
+        await tester.sendKeyEvent(key);
+        await tester.pumpAndSettle();
+      }
+
+      for (var i = 0; i < 3; i++) {
+        await move(LogicalKeyboardKey.arrowDown);
+      }
+      _expectFocusedChannel(tester, 'Channel 4');
+      _expectVisibleTvRows(tester, first: 2, count: 5, total: channels.length);
+
+      await move(LogicalKeyboardKey.arrowRight);
+      await move(LogicalKeyboardKey.arrowDown);
+      final programGrid = find.byWidgetPredicate(
+        (widget) => widget is CustomScrollView && widget.physics is! NeverScrollableScrollPhysics,
+      );
+      final selectedAiring = find.descendant(of: programGrid, matching: find.text('Airing on Channel 5'));
+      expect(find.ancestor(of: selectedAiring, matching: _focusedCellFinder(tester)), findsOneWidget);
+      _expectVisibleTvRows(tester, first: 3, count: 5, total: channels.length);
+
+      for (var i = 0; i < 4; i++) {
+        await move(LogicalKeyboardKey.arrowDown);
+      }
+      _expectVisibleTvRows(tester, first: 5, count: 5, total: channels.length);
+      for (var i = 0; i < 3; i++) {
+        await move(LogicalKeyboardKey.arrowUp);
+      }
+      _expectVisibleTvRows(tester, first: 4, count: 5, total: channels.length);
+    });
+  });
 
   testWidgets('short TV guide reserves room for title and description above grouped channels', (tester) async {
     TvDetectionService.debugSetAppleTVOverride(true);
@@ -941,6 +1011,27 @@ void _expectFocusedChannel(WidgetTester tester, String callSign) {
   );
 }
 
+void _expectVisibleTvRows(WidgetTester tester, {required int first, required int count, required int total}) {
+  final channelScroll = find.byWidgetPredicate(
+    (widget) => widget is CustomScrollView && widget.physics is NeverScrollableScrollPhysics,
+  );
+  final viewport = tester.getRect(channelScroll);
+  final visible = <int>[];
+  for (var i = 1; i <= total; i++) {
+    final row = find.ancestor(
+      of: find.descendant(of: channelScroll, matching: find.text('Channel $i')),
+      matching: find.byType(CardFocusScope),
+    );
+    if (row.evaluate().isEmpty) continue;
+    final rect = tester.getRect(row);
+    if (!viewport.overlaps(rect)) continue;
+    expect(rect.top, greaterThanOrEqualTo(viewport.top - 0.01), reason: 'Channel $i starts in the viewport');
+    expect(rect.bottom, lessThanOrEqualTo(viewport.bottom + 0.01), reason: 'Channel $i ends in the viewport');
+    visible.add(i);
+  }
+  expect(visible, [for (var i = first; i < first + count; i++) i]);
+}
+
 FocusNode _guideTabFocusNode(WidgetTester tester) {
   final guideFocus = tester.widget<Focus>(
     find.byWidgetPredicate((widget) => widget is Focus && widget.focusNode?.debugLabel == 'guide_tab'),
@@ -1014,6 +1105,7 @@ final class _GuideHarness {
     void Function(LiveTvChannel)? onToggleFavorite,
     Size size = const Size(1280, 720),
     MonoPalette palette = MonoPalette.dark,
+    double textScale = 1.0,
     List<LiveTvChannel> favoriteChannels = const [],
     VoidCallback? onReorderFavorites,
   }) async {
@@ -1031,6 +1123,10 @@ final class _GuideHarness {
             value: provider,
             child: MaterialApp(
               theme: monoTheme(palette),
+              builder: (context, child) => MediaQuery(
+                data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(textScale)),
+                child: child!,
+              ),
               home: Scaffold(
                 body: GuideTab(
                   channels: channels,
