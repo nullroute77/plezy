@@ -347,7 +347,9 @@ enum TvRailTrailing { none, loading, error, viewAll }
 class TvBrowseRail extends StatefulWidget {
   final List<MediaHub> hubs;
   final HubFocusMemory focusMemory;
-  final IconData Function(MediaHub hub, int index) iconForHub;
+  final IconData Function(MediaHub hub, int index)? iconForHub;
+  final FontWeight titleFontWeight;
+  final FontWeight activeTitleFontWeight;
 
   /// Whether to show each hub's originating server name in its header. Used when
   /// the loaded hubs span more than one connected server so their origin stays
@@ -406,7 +408,9 @@ class TvBrowseRail extends StatefulWidget {
     super.key,
     required this.hubs,
     required this.focusMemory,
-    required this.iconForHub,
+    this.iconForHub,
+    this.titleFontWeight = FontWeight.w700,
+    this.activeTitleFontWeight = FontWeight.w800,
     this.showServerName = false,
     this.onFocusedItemChanged,
     this.onFocusedHubItemChanged,
@@ -1554,8 +1558,10 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
           alignment: .centerLeft,
           child: Row(
             children: [
-              AppIcon(widget.iconForHub(hub, hubIndex), fill: 1, size: 20 * scale, color: iconColor),
-              SizedBox(width: 8 * scale),
+              if (widget.iconForHub?.call(hub, hubIndex) case final icon?) ...[
+                AppIcon(icon, fill: 1, size: 20 * scale, color: iconColor),
+                SizedBox(width: 8 * scale),
+              ],
               Expanded(
                 child: Row(
                   children: [
@@ -1568,7 +1574,7 @@ class TvBrowseRailState extends State<TvBrowseRail> with TickerProviderStateMixi
                           color: titleColor,
                           fontSize: 18 * scale,
                           height: 1,
-                          fontWeight: isActive ? FontWeight.w800 : FontWeight.w700,
+                          fontWeight: isActive ? widget.activeTitleFontWeight : widget.titleFontWeight,
                         ),
                       ),
                     ),

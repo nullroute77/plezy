@@ -51,7 +51,8 @@ enum HubCardSizing {
 class HubSection extends StatefulWidget {
   final MediaHub hub;
   final HubFocusMemory focusMemory;
-  final IconData icon;
+  final IconData? icon;
+  final FontWeight? titleFontWeight;
   final void Function(MediaItem source)? onRefresh;
   final VoidCallback? onRemoveFromContinueWatching;
   final bool isInContinueWatching;
@@ -103,7 +104,8 @@ class HubSection extends StatefulWidget {
     super.key,
     required this.hub,
     required this.focusMemory,
-    required this.icon,
+    this.icon,
+    this.titleFontWeight,
     this.onRefresh,
     this.onRemoveFromContinueWatching,
     this.isInContinueWatching = false,
@@ -495,9 +497,10 @@ class HubSectionState extends State<HubSection> with MountedSetStateMixin, Skele
     final isKeyboardMode = InputModeTracker.isKeyboardMode(context);
     final isTv = PlatformDetector.isTV();
     final leadingPadding = _leadingPaddingFor(isTv);
-    final titleStyle = Theme.of(
-      context,
-    ).textTheme.titleLarge?.copyWith(fontSize: isTv ? 26 : null, fontWeight: isTv ? FontWeight.w700 : null);
+    final titleStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
+      fontSize: isTv ? 26 : null,
+      fontWeight: widget.titleFontWeight ?? (isTv ? FontWeight.w700 : null),
+    );
 
     return Padding(
       padding: .only(
@@ -526,8 +529,10 @@ class HubSectionState extends State<HubSection> with MountedSetStateMixin, Skele
                   child: Row(
                     mainAxisSize: .min,
                     children: [
-                      AppIcon(widget.icon, fill: 1, size: isTv ? 28 : null),
-                      SizedBox(width: isTv ? 12 : 8),
+                      if (widget.icon case final icon?) ...[
+                        AppIcon(icon, fill: 1, size: isTv ? 28 : null),
+                        SizedBox(width: isTv ? 12 : 8),
+                      ],
                       Flexible(
                         child: Text(widget.hub.title, style: titleStyle, overflow: .ellipsis, maxLines: 1),
                       ),

@@ -277,9 +277,7 @@ class GuideTabState extends State<GuideTab>
   /// Jump the guide to [program] on [channel] (from guide search), shifting
   /// the time window first when the airing isn't visible in the current one.
   Future<void> jumpToProgram(LiveTvChannel channel, LiveTvProgram program) async {
-    final now = clock.now();
-    final end = program.endTime;
-    if (end != null && !end.isAfter(now)) {
+    if (_hasAiringEnded(program, clock.now()) && !_isAiringInWindow(program)) {
       jumpToChannel(channel);
       return;
     }
@@ -292,7 +290,7 @@ class GuideTabState extends State<GuideTab>
     if (index == null) return;
 
     final begin = program.startTime;
-    if (begin != null && !_isVisibleAiring(program, now)) {
+    if (begin != null && !_isAiringInWindow(program)) {
       // Same window mechanics as the day/time-slot picker: anchor a fresh
       // 6-hour window one slot before the program and reload.
       _setTimeRange(guideHalfHourStart(begin).subtract(const Duration(minutes: 30)));
@@ -884,19 +882,23 @@ class GuideTabState extends State<GuideTab>
   }
 
   List<LiveTvProgram> _getProgramsForChannel(LiveTvChannel channel) {
-    final now = clock.now();
     return [
       for (final program in _programsByChannelScope[liveTvChannelScopeKey(channel)] ?? const <LiveTvProgram>[])
-        if (_isVisibleAiring(program, now)) program,
+        if (_isAiringInWindow(program)) program,
     ];
   }
 
-  bool _isVisibleAiring(LiveTvProgram program, DateTime now) {
+  bool _isAiringInWindow(LiveTvProgram program) {
     final gridStart = _gridStart.millisecondsSinceEpoch ~/ 1000;
     final gridEnd = _gridEnd.millisecondsSinceEpoch ~/ 1000;
     final start = program.beginsAt ?? gridStart;
     final end = program.endsAt ?? gridEnd;
-    return end > now.millisecondsSinceEpoch ~/ 1000 && end > gridStart && start < gridEnd && start < end;
+    return end > gridStart && start < gridEnd && start < end;
+  }
+
+  bool _hasAiringEnded(LiveTvProgram program, DateTime now) {
+    final end = program.endsAt;
+    return end != null && end <= now.millisecondsSinceEpoch ~/ 1000;
   }
 
   bool _isCurrentlyAiring(LiveTvProgram program, DateTime now) {
@@ -947,7 +949,10 @@ class GuideTabState extends State<GuideTab>
     int? nextEnd;
     for (final program in _programs) {
       final end = program.endsAt;
-      if (end != null && (nextEnd == null || end < nextEnd) && _isVisibleAiring(program, now)) {
+      if (end != null &&
+          !_hasAiringEnded(program, now) &&
+          (nextEnd == null || end < nextEnd) &&
+          _isAiringInWindow(program)) {
         nextEnd = end;
       }
     }
@@ -972,7 +977,7 @@ class GuideTabState extends State<GuideTab>
 
   void _activateProgram(LiveTvChannel channel, LiveTvProgram program) {
     final now = clock.now();
-    if (!_isVisibleAiring(program, now)) return;
+    if (!_isAiringInWindow(program)) return;
     if (PlatformDetector.isTV() && _isCurrentlyAiring(program, now)) {
       tuneChannel(channel);
       return;
@@ -984,7 +989,7 @@ class GuideTabState extends State<GuideTab>
   ({LiveTvChannel channel, LiveTvProgram program})? _focusedProgramTarget() {
     if (_focusZone != _GuideZone.grid || _gridColumn != 1) return null;
     final program = _focusedProgram;
-    if (program == null || !_isVisibleAiring(program, clock.now())) return null;
+    if (program == null || !_isAiringInWindow(program)) return null;
     if (_gridChannelIndex < 0 || _gridChannelIndex >= widget.channels.length) return null;
 
     return (channel: widget.channels[_gridChannelIndex], program: program);
@@ -1287,7 +1292,9 @@ class GuideTabState extends State<GuideTab>
     final channel = widget.channels[channelIndex];
     final programs = _getProgramsForChannel(channel);
     final now = clock.now();
-    return programs.where((p) => _isCurrentlyAiring(p, now)).firstOrNull ?? programs.firstOrNull;
+    return programs.where((p) => _isCurrentlyAiring(p, now)).firstOrNull ??
+        programs.where((p) => !_hasAiringEnded(p, now)).firstOrNull ??
+        programs.lastOrNull;
   }
 
   /// Epoch second a vertical move should stay at: the focused program's start,
@@ -2164,12 +2171,13 @@ class GuideTabState extends State<GuideTab>
   }
 
   void _showProgramDetails(LiveTvChannel channel, LiveTvProgram program) {
-    if (!_isVisibleAiring(program, clock.now())) return;
+    if (!_isAiringInWindow(program)) return;
     showProgramDetails(
       program: program,
       channel: channel,
       posterThumb: program.thumb,
       posterServerId: channel.serverId,
+      readOnly: _hasAiringEnded(program, clock.now()),
       onRecordingStateChanged: (isScheduled) => _handleRecordingStateChanged(program, isScheduled),
     );
   }

@@ -691,7 +691,7 @@ void main() {
   });
 
   for (final tv in [false, true]) {
-    testWidgets('expired airings are skipped and focused airings expire on time (TV=$tv)', (tester) async {
+    testWidgets('ended airings stay visible and navigable in the loaded window (TV=$tv)', (tester) async {
       TvDetectionService.debugSetAppleTVOverride(tv);
       final now = DateTime(2026, 11, 24, 20, 17);
       final started = tester.binding.clock.now();
@@ -707,45 +707,54 @@ void main() {
           channelIdentifier: 'station-a',
           serverId: 'server-a',
         );
-        final ended = airing('Just Ended', -1000, 0);
+        final ended = airing('Just Ended', -1000, -120);
+        final outsideWindow = airing('Before This Window', -2400, -1200);
         harness.serverA.schedule.requests.single.completer.complete([
+          outsideWindow,
           ended,
-          airing('Still Airing', -3600, 3),
-          airing('Next Up', 30, 1800),
+          airing('Still Airing', -120, 3),
+          airing('Next Up', 3, 1800),
         ]);
-        Finder card(String title) => find.ancestor(of: find.text(title), matching: _focusedCellFinder(tester));
+        final guideGrid = find.byWidgetPredicate(
+          (widget) => widget is CustomScrollView && widget.physics is! NeverScrollableScrollPhysics,
+        );
+        Finder tile(String title) => find.descendant(of: guideGrid, matching: find.text(title));
+        Finder focusedTile(String title) => find.ancestor(of: tile(title), matching: _focusedCellFinder(tester));
         await tester.pumpAndSettle();
-        expect(find.text('Just Ended'), findsNothing);
+        expect(tile('Just Ended'), findsOneWidget);
+        expect(tile('Before This Window'), findsNothing);
         await _focusGrid(tester);
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
         await tester.pumpAndSettle();
-        expect(card('Still Airing'), findsOneWidget);
+        expect(focusedTile('Still Airing'), findsOneWidget);
+
+        await tester.pump(const Duration(seconds: 3));
+        await tester.pumpAndSettle();
+        expect(focusedTile('Still Airing'), findsOneWidget);
+        expect(tile('Next Up'), findsOneWidget);
+
         await tester.sendKeyEvent(LogicalKeyboardKey.arrowLeft);
         await tester.pumpAndSettle();
-        _expectFocusedChannel(tester, 'A');
-        await tester.sendKeyEvent(LogicalKeyboardKey.arrowRight);
-        await tester.pumpAndSettle();
-        expect(card('Still Airing'), findsOneWidget);
-
-        if (tv) {
-          final deadline = now.add(const Duration(seconds: 3));
-          await tester.pump(deadline.difference(clock.now()) - const Duration(milliseconds: 100));
-          await tester.sendKeyDownEvent(LogicalKeyboardKey.select);
-          await tester.pump(const Duration(milliseconds: 100));
-          await tester.sendKeyUpEvent(LogicalKeyboardKey.select);
-        } else {
-          await tester.pump(const Duration(seconds: 3));
-        }
-        await tester.pumpAndSettle();
-        expect(find.text(t.liveTv.watchChannel), findsNothing);
-        expect(find.text('Still Airing'), findsNothing);
-        expect(card('Next Up'), findsOneWidget);
+        expect(focusedTile('Just Ended'), findsOneWidget);
         final guide = tester.state<GuideTabState>(find.byType(GuideTab));
         await guide.jumpToProgram(harness.channels.single, ended);
         await tester.pumpAndSettle();
+        expect(focusedTile('Just Ended'), findsOneWidget);
+
+        await tester.sendKeyEvent(LogicalKeyboardKey.select);
+        await tester.pumpAndSettle();
+        final navigator = tester.state<NavigatorState>(find.byType(Navigator));
+        expect(navigator.canPop(), isTrue);
+        expect(find.text(t.common.play), findsNothing);
+        expect(find.text(t.liveTv.watchChannel), findsNothing);
+        expect(find.text(t.liveTv.record), findsNothing);
+        navigator.pop();
+        await tester.pumpAndSettle();
+
+        await guide.jumpToProgram(harness.channels.single, outsideWindow);
+        await tester.pumpAndSettle();
         expect(harness.serverA.schedule.requests, hasLength(1));
         _expectFocusedChannel(tester, 'A');
-        expect(find.text('Just Ended'), findsNothing);
       });
     });
   }

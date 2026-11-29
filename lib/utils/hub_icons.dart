@@ -3,8 +3,7 @@ import 'package:material_symbols_icons/symbols.dart';
 
 import '../media/media_hub.dart';
 
-/// Leading icon for a hub row, shared by every surface that renders hubs from
-/// the same backend rows (Discover and a library's Recommended tab).
+/// Leading icon for a hub row on surfaces such as a library's Recommended tab.
 ///
 /// Continue Watching is matched on the hub key first so synthesized rows and
 /// section-specific `*.inprogress.*` hubs are covered, then on title for

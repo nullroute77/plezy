@@ -43,6 +43,7 @@ import 'package:plezy/theme/mono_theme.dart';
 import 'package:plezy/utils/layout_constants.dart';
 import 'package:plezy/utils/platform_detector.dart';
 import 'package:plezy/watch_together/watch_together.dart';
+import 'package:plezy/widgets/hub_section.dart';
 import 'package:plezy/widgets/rasterized_gradient.dart';
 import 'package:plezy/widgets/side_navigation_rail.dart';
 import 'package:plezy/widgets/tv_browse_rail.dart';
@@ -176,7 +177,11 @@ void main() {
     );
 
     await tester.pumpAndSettle();
-    expect(find.byType(TvBrowseRail), findsOneWidget);
+    final homeRail = find.byType(TvBrowseRail);
+    expect(homeRail, findsOneWidget);
+    final heading = find.descendant(of: homeRail, matching: find.text(hub.title));
+    expect(tester.widget<Text>(heading).style?.fontWeight, const FontWeight(850));
+    expect(find.descendant(of: homeRail, matching: find.byIcon(Symbols.thumb_up_rounded)), findsNothing);
 
     final scale = TvLayoutConstants.scaleForSize(const Size(1280, 720));
     final spotlightLeft = (24 * scale).clamp(18.0, 40.0).toDouble();
@@ -701,6 +706,10 @@ void main() {
 
     expect(find.byType(PageView), findsOneWidget);
     expect(find.byIcon(Symbols.pause_rounded), findsOneWidget, reason: 'hero indicators render in pointer mode');
+    final homeShelf = find.byType(HubSection);
+    final heading = find.descendant(of: homeShelf, matching: find.text(t.discover.continueWatching));
+    expect(tester.widget<Text>(heading).style?.fontWeight, FontWeight.w500);
+    expect(find.descendant(of: homeShelf, matching: find.byIcon(Symbols.play_circle_rounded)), findsNothing);
 
     // Entering keyboard mode must not hide the indicators on non-TV devices
     // (regression: back-key/BT-keyboard events left them permanently hidden).

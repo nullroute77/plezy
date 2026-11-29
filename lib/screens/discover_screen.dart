@@ -52,7 +52,6 @@ import '../i18n/strings.g.dart';
 import '../utils/app_logger.dart';
 import '../utils/dialogs.dart';
 import '../utils/formatters.dart';
-import '../utils/hub_icons.dart';
 import '../utils/media_navigation_helper.dart';
 import '../utils/provider_extensions.dart';
 import '../utils/snackbar_helper.dart';
@@ -1033,8 +1032,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     child: HubSection(
                       key: _continueWatchingHubKey,
                       hub: continueWatchingHub,
+                      titleFontWeight: FontWeight.w500,
                       focusMemory: _hubFocusMemory,
-                      icon: hubIconFor(continueWatchingHub),
                       onRefresh: _discover.updateItem,
                       onRemoveFromContinueWatching: _discover.refreshContinueWatching,
                       isInContinueWatching: true,
@@ -1051,8 +1050,8 @@ class _DiscoverScreenState extends State<DiscoverScreen>
                     child: HubSection(
                       key: i < _orderedHubKeys.length ? _orderedHubKeys[i] : null,
                       hub: _hubs[i],
+                      titleFontWeight: FontWeight.w500,
                       focusMemory: _hubFocusMemory,
-                      icon: hubIconFor(_hubs[i]),
                       showServerName: showServerNameOnHubs || hubsSpanMultipleServers,
                       onRefresh: _discover.updateItem,
                       // Hub index is i + 1 if continue watching exists, otherwise i
@@ -1137,9 +1136,10 @@ class _DiscoverScreenState extends State<DiscoverScreen>
       key: _tvBrowseRailKey,
       hubs: browseHubs,
       initialHubId: 'continue_watching',
+      titleFontWeight: const FontWeight(750),
+      activeTitleFontWeight: const FontWeight(850),
       focusMemory: _hubFocusMemory,
       showServerName: showServerName,
-      iconForHub: (hub, _) => hubIconFor(hub),
       onFocusedItemChanged: _setSpotlightItem,
       onRefresh: _discover.updateItem,
       onRemoveFromContinueWatching: _discover.refreshContinueWatching,

@@ -44,12 +44,14 @@ mixin LiveTvActionsMixin<T extends StatefulWidget> on State<T> {
 
   /// Open the program-details bottom sheet. The poster is resolved from
   /// [posterThumb] on the server identified by [posterServerId].
+  /// [readOnly] keeps the airing details available without playback or recording actions.
   void showProgramDetails({
     BuildContext? sheetContext,
     required LiveTvProgram program,
     required LiveTvChannel? channel,
     required String? posterThumb,
     required String? posterServerId,
+    bool readOnly = false,
     ValueChanged<bool>? onRecordingStateChanged,
   }) {
     final effectiveContext = sheetContext ?? context;
@@ -73,8 +75,8 @@ mixin LiveTvActionsMixin<T extends StatefulWidget> on State<T> {
       program: program,
       channel: channel,
       posterUrl: posterUrl,
-      onTuneChannel: channel != null ? () => tuneChannel(channel) : null,
-      client: client,
+      onTuneChannel: !readOnly && channel != null ? () => tuneChannel(channel) : null,
+      client: readOnly ? null : client,
       onRecordingStateChanged: onRecordingStateChanged,
     );
   }
